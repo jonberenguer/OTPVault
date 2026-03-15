@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>OTP Vault</title>
+<!-- FONTS: Run "node embed-fonts.js" once to embed fonts for offline use.
+       Until then the app loads fonts from Google Fonts (requires internet). -->
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Syne:wght@400;500;700;800&display=swap" rel="stylesheet" />
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg:        #0a0a0f;
+  --surface:   #111118;
+  --surface2:  #18181f;
+  --border:    #2a2a38;
+  --accent:    #7c6aff;
+  --accent2:   #4fd1c5;
+  --danger:    #ff5c7c;
+  --warn:      #f6ad55;
+  --text:      #e8e8f0;
+  --muted:     #6b6b80;
+  --code-font: 'JetBrains Mono', 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
+  --ui-font:   'Syne', 'DM Sans', 'Trebuchet MS', system-ui, sans-serif;
+}
+
+html, body {
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--ui-font);
+  font-size: 15px;
+  -webkit-font-smoothing: antialiased;
+}
+
+body::before {
+  content: '';
+  position: fixed; inset: 0; pointer-events: none; z-index: 0;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  opacity: 0.025;
+}
+
+/* ─────────────────── Lock Screen ─────────────────── */
+
+#lock-screen {
+  position: fixed; inset: 0; z-index: 50;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  padding: 2rem;
+  background: var(--bg);
+  transition: opacity 0.35s, transform 0.35s;
+}
+#lock-screen.hidden {
+  opacity: 0; transform: scale(0.97); pointer-events: none;
+}
+
+.lock-card {
+  width: 100%; max-width: 380px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 2.5rem 2rem;
+  display: flex; flex-direction: column; align-items: center; gap: 0;
+}
+
+.lock-emblem {
+  width: 64px; height: 64px;
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  border-radius: 18px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 30px;
+  margin-bottom: 1.5rem;
+  box-shadow: 0 0 40px rgba(124,106,255,.25);
+}
+
+.lock-title {
+  font-size: 1.4rem; font-weight: 800;
+  letter-spacing: -0.03em; margin-bottom: 0.35rem;
+}
+.lock-title span { color: var(--accent); }
+
+.lock-sub {
+  font-size: 0.8rem; color: var(--muted);
+  margin-bottom: 1.75rem; text-align: center; line-height: 1.5;
+}
+
+.pw-wrap {
+  width: 100%; position: relative; margin-bottom: 0.85rem;
+}
+.pw-wrap input {
+  width: 100%; padding: 0.75rem 2.75rem 0.75rem 1rem;
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 10px; color: var(--text);
+  font-family: var(--code-font); font-size: 1rem;
+  outline: none; transition: border-color 0.15s;
+  letter-spacing: 0.1em;
+}
+.pw-wrap input:focus { border-color: var(--accent); }
+.pw-wrap input.error { border-color: var(--danger); animation: shake 0.35s; }
+
+@keyframes shake {
+  0%,100% { transform: translateX(0); }
+  20%,60% { transform: translateX(-6px); }
+  40%,80% { transform: translateX( 6px); }
+}
+
+.pw-toggle {
+  position: absolute; right: 0.75rem; top: 50%; transform: translateY(-50%);
+  background: none; border: none; cursor: pointer;
+  color: var(--muted); font-size: 1rem; padding: 0.2rem;
+  transition: color 0.15s; line-height: 1;
+}
+.pw-toggle:hover { color: var(--text); }
+
+.unlock-btn {
+  width: 100%; padding: 0.75rem;
+  background: var(--accent); border: none; border-radius: 10px;
+  color: #fff; font-family: var(--ui-font);
+  font-size: 0.95rem; font-weight: 800;
+  cursor: pointer; transition: opacity 0.15s, transform 0.1s;
+  letter-spacing: 0.02em;
+}
+.unlock-btn:hover { opacity: 0.88; }
+.unlock-btn:active { transform: scale(0.98); }
+.unlock-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.lock-error {
+  margin-top: 0.75rem;
+  font-size: 0.8rem; color: var(--danger);
+  text-align: center; min-height: 1.1rem;
+}
+
+/* ─────────────────── Main App ─────────────────── */
+
+#app {
+  position: relative; z-index: 1;
+  max-width: 680px; margin: 0 auto;
+  padding: 2rem 1.25rem 4rem;
+  opacity: 0; transform: translateY(8px);
+  transition: opacity 0.35s, transform 0.35s;
+  pointer-events: none;
+}
+#app.visible { opacity: 1; transform: none; pointer-events: all; }
+
+header {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 2.25rem;
+}
+.logo { display: flex; align-items: center; gap: 0.6rem; }
+.logo-icon {
+  width: 36px; height: 36px;
+  background: linear-gradient(135deg, var(--accent), var(--accent2));
+  border-radius: 10px; display: flex; align-items: center; justify-content: center;
+  font-size: 18px;
+}
+.logo-text { font-size: 1.2rem; font-weight: 800; letter-spacing: -0.03em; }
+.logo-text span { color: var(--accent); }
+
+.header-right { display: flex; align-items: center; gap: 0.5rem; }
+
+.icon-btn {
+  display: flex; align-items: center; justify-content: center;
+  width: 36px; height: 36px;
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 8px; cursor: pointer; transition: all 0.15s;
+  font-size: 1rem; color: var(--muted);
+}
+.icon-btn:hover { border-color: var(--text); color: var(--text); }
+.icon-btn.danger:hover { border-color: var(--danger); color: var(--danger); background: rgba(255,92,124,.08); }
+
+.add-btn {
+  display: flex; align-items: center; gap: 0.4rem;
+  padding: 0.48rem 0.95rem;
+  background: var(--accent); color: #fff;
+  border: none; border-radius: 8px;
+  font-family: var(--ui-font); font-size: 0.875rem; font-weight: 700;
+  cursor: pointer; transition: opacity 0.15s, transform 0.1s;
+}
+.add-btn:hover { opacity: 0.85; }
+.add-btn:active { transform: scale(0.97); }
+
+/* ─────────────────── Session badge ─────────────────── */
+.session-bar {
+  display: flex; align-items: center; gap: 0.5rem;
+  margin-bottom: 1.5rem;
+  padding: 0.5rem 0.9rem;
+  background: rgba(79,209,197,.06);
+  border: 1px solid rgba(79,209,197,.18);
+  border-radius: 8px;
+  font-size: 0.75rem; color: var(--accent2);
+  font-weight: 700; letter-spacing: 0.04em;
+}
+.session-dot {
+  width: 7px; height: 7px;
+  background: var(--accent2); border-radius: 50%;
+  animation: blink 2.5s infinite;
+}
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:.35} }
+
+/* ─────────────────── Empty state ─────────────────── */
+.empty { text-align: center; padding: 4.5rem 2rem; color: var(--muted); }
+.empty-icon { font-size: 2.75rem; margin-bottom: 0.85rem; opacity: .5; }
+.empty h2 { font-size: 1rem; font-weight: 700; color: var(--text); margin-bottom: 0.4rem; }
+.empty p { font-size: 0.875rem; line-height: 1.6; }
+
+/* ─────────────────── Cards ─────────────────── */
+.cards { display: flex; flex-direction: column; gap: 0.7rem; }
+
+.card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 14px; padding: 1.2rem 1.5rem;
+  display: grid; grid-template-columns: 1fr auto;
+  gap: 0.45rem 1rem; align-items: center;
+  transition: border-color 0.2s; position: relative; overflow: hidden;
+}
+.card::before {
+  content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+  background: linear-gradient(to bottom, var(--accent), var(--accent2));
+  opacity: 0; transition: opacity 0.2s;
+}
+.card:hover { border-color: #3a3a50; }
+.card:hover::before { opacity: 1; }
+
+.card-issuer {
+  font-size: 0.68rem; font-weight: 700; letter-spacing: .1em;
+  text-transform: uppercase; color: var(--accent2); margin-bottom: .15rem;
+}
+.card-name {
+  font-size: 0.92rem; font-weight: 500;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.card-right { display: flex; flex-direction: column; align-items: flex-end; gap: 0.35rem; }
+
+.otp-code {
+  font-family: var(--code-font); font-size: 1.6rem; font-weight: 700;
+  letter-spacing: .15em; color: var(--text);
+  cursor: pointer; transition: color 0.15s; line-height: 1; user-select: none;
+}
+.otp-code:hover { color: var(--accent); }
+.otp-code.urgent { color: var(--danger); animation: pulse 1s infinite; }
+
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.55} }
+
+.progress-wrap { display: flex; align-items: center; gap: 0.45rem; }
+.arc-svg { width: 22px; height: 22px; transform: rotate(-90deg); }
+.arc-bg { fill: none; stroke: var(--surface2); stroke-width: 3; }
+.arc-fg { fill: none; stroke: var(--accent2); stroke-width: 3; stroke-linecap: round; transition: stroke-dashoffset .5s linear, stroke .3s; }
+.arc-fg.urgent { stroke: var(--danger); }
+.remaining-label { font-family: var(--code-font); font-size: .7rem; color: var(--muted); min-width: 26px; text-align: right; }
+
+.card-footer { grid-column: 1/-1; display: flex; align-items: center; justify-content: space-between; }
+
+.delete-btn {
+  background: none; border: none; cursor: pointer;
+  color: var(--muted); font-size: .9rem; padding: .25rem .35rem;
+  border-radius: 5px; transition: color .15s, background .15s; line-height: 1;
+}
+.delete-btn:hover { color: var(--danger); background: rgba(255,92,124,.1); }
+
+/* ─────────────────── Toast ─────────────────── */
+.copy-toast {
+  position: fixed; bottom: 2rem; left: 50%; transform: translateX(-50%) translateY(1rem);
+  background: var(--accent); color: #fff; padding: .48rem 1.2rem; border-radius: 999px;
+  font-size: .8rem; font-weight: 700;
+  opacity: 0; pointer-events: none; transition: all .25s; z-index: 999;
+}
+.copy-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* ─────────────────── Modal ─────────────────── */
+.modal-overlay {
+  position: fixed; inset: 0; z-index: 100;
+  background: rgba(0,0,0,.72); backdrop-filter: blur(6px);
+  display: flex; align-items: center; justify-content: center; padding: 1.5rem;
+  opacity: 0; pointer-events: none; transition: opacity .2s;
+}
+.modal-overlay.open { opacity: 1; pointer-events: all; }
+.modal {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 18px; padding: 2rem;
+  width: 100%; max-width: 430px;
+  transform: translateY(10px) scale(.98); transition: transform .2s;
+}
+.modal-overlay.open .modal { transform: none; }
+.modal h2 { font-size: 1.05rem; font-weight: 800; margin-bottom: 1.4rem; }
+
+.tabs { display: flex; gap: .4rem; margin-bottom: 1.35rem; }
+.tab-btn {
+  flex: 1; padding: .46rem;
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 7px; color: var(--muted);
+  font-family: var(--ui-font); font-size: .78rem; font-weight: 700;
+  cursor: pointer; transition: all .15s;
+}
+.tab-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+.tab-panel { display: none; }
+.tab-panel.active { display: block; }
+
+.form-group { margin-bottom: .9rem; }
+label { display: block; font-size: .72rem; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); margin-bottom: .35rem; }
+input[type=text], input[type=password], select {
+  width: 100%; padding: .62rem .85rem;
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 8px; color: var(--text);
+  font-family: var(--code-font); font-size: .88rem;
+  transition: border-color .15s; outline: none;
+}
+input:focus, select:focus { border-color: var(--accent); }
+input::placeholder { color: var(--muted); }
+select option { background: var(--surface2); }
+.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: .7rem; }
+
+.modal-actions { display: flex; gap: .7rem; margin-top: 1.4rem; }
+.btn-primary {
+  flex: 1; padding: .65rem;
+  background: var(--accent); border: none; border-radius: 8px;
+  color: #fff; font-family: var(--ui-font); font-size: .9rem; font-weight: 700;
+  cursor: pointer; transition: opacity .15s;
+}
+.btn-primary:hover { opacity: .85; }
+.btn-cancel {
+  padding: .65rem 1rem;
+  background: none; border: 1px solid var(--border); border-radius: 8px;
+  color: var(--muted); font-family: var(--ui-font); font-size: .9rem; font-weight: 700;
+  cursor: pointer; transition: border-color .15s, color .15s;
+}
+.btn-cancel:hover { border-color: var(--text); color: var(--text); }
+
+.error-msg {
+  margin-top: .7rem; padding: .55rem .85rem;
+  background: rgba(255,92,124,.1); border: 1px solid rgba(255,92,124,.3);
+  border-radius: 8px; color: var(--danger); font-size: .8rem; display: none;
+}
+.error-msg.show { display: block; }
+
+/* ─────────────────── Responsive ─────────────────── */
+@media (max-width: 480px) {
+  .otp-code { font-size: 1.35rem; }
+  .card { padding: 1rem 1.1rem; }
+  .form-row { grid-template-columns: 1fr; }
+  .lock-card { padding: 2rem 1.4rem; }
+}
+</style>
+</head>
+<body>
+
+<!-- ══ Lock Screen ══════════════════════════════════════════════════════════ -->
+<div id="lock-screen">
+  <div class="lock-card">
+    <div class="lock-emblem">🔐</div>
+    <div class="lock-title">OTP<span>Vault</span></div>
+    <div class="lock-sub" id="lock-sub">Enter your master password to decrypt your accounts.</div>
+
+    <div class="pw-wrap">
+      <input type="password" id="master-pw" placeholder="Master password"
+             autocomplete="current-password" spellcheck="false"
+             onkeydown="if(event.key==='Enter') unlock()" />
+      <button class="pw-toggle" onclick="togglePwVis('master-pw', this)" tabindex="-1">👁</button>
+    </div>
+
+    <button class="unlock-btn" id="unlock-btn" onclick="unlock()">Unlock</button>
+    <div class="lock-error" id="lock-error"></div>
+  </div>
+</div>
+
+<!-- ══ Main App ═════════════════════════════════════════════════════════════ -->
+<div id="app">
+  <header>
+    <div class="logo">
+      <div class="logo-icon">🔐</div>
+      <div class="logo-text">OTP<span>Vault</span></div>
+    </div>
+    <div class="header-right">
+      <!-- Lock button -->
+      <button class="icon-btn danger" onclick="lock()" title="Lock vault">🔒</button>
+      <button class="add-btn" onclick="openModal()">
+        <svg width="13" height="13" viewBox="0 0 14 14" fill="none">
+          <path d="M7 1v12M1 7h12" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+        </svg>
+        Add Account
+      </button>
+    </div>
+  </header>
+
+  <div class="session-bar">
+    <span class="session-dot"></span>
+    VAULT UNLOCKED — codes refresh every second
+  </div>
+
+  <div id="cards" class="cards"></div>
+</div>
+
+<!-- Toast -->
+<div class="copy-toast" id="toast">Copied!</div>
+
+<!-- Add Account Modal -->
+<div class="modal-overlay" id="modalOverlay" onclick="handleOverlayClick(event)">
+  <div class="modal" id="modal">
+    <h2>Add Account</h2>
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('manual',this)">Manual Entry</button>
+      <button class="tab-btn" onclick="switchTab('uri',this)">URI / QR Text</button>
+    </div>
+
+    <!-- Manual -->
+    <div class="tab-panel active" id="tab-manual">
+      <div class="form-group">
+        <label>Account Name *</label>
+        <input id="f-name" type="text" placeholder="alice@example.com" />
+      </div>
+      <div class="form-group">
+        <label>Issuer</label>
+        <input id="f-issuer" type="text" placeholder="GitHub" />
+      </div>
+      <div class="form-group">
+        <label>Secret Key (Base32) *</label>
+        <input id="f-secret" type="text" placeholder="JBSWY3DPEHPK3PXP" autocomplete="off" />
+      </div>
+      <div class="form-row">
+        <div class="form-group">
+          <label>Digits</label>
+          <select id="f-digits"><option value="6" selected>6</option><option value="8">8</option></select>
+        </div>
+        <div class="form-group">
+          <label>Period (sec)</label>
+          <select id="f-period"><option value="30" selected>30</option><option value="60">60</option></select>
+        </div>
+      </div>
+      <div class="error-msg" id="err-manual"></div>
+      <div class="modal-actions">
+        <button class="btn-cancel" onclick="closeModal()">Cancel</button>
+        <button class="btn-primary" onclick="addManual()">Add Account</button>
+      </div>
+    </div>
+
+    <!-- URI -->
+    <div class="tab-panel" id="tab-uri">
+      <div class="form-group">
+        <label>otpauth:// URI</label>
+        <input id="f-uri" type="text" placeholder="otpauth://totp/Issuer:Name?secret=…" autocomplete="off" />
+      </div>
+      <div class="error-msg" id="err-uri"></div>
+      <div class="modal-actions">
+        <button class="btn-cancel" onclick="closeModal()">Cancel</button>
+        <button class="btn-primary" onclick="addFromUri()">Import</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── Session state ──────────────────────────────────────────────────────────
+// The master password is kept only in this variable for the lifetime of
+// the unlocked session. It is never persisted to localStorage, cookies, etc.
+let masterPassword = null;
+let accounts = [];
+let ticker = null;
+let isFirstAccount = false;
+
+// ── Lock screen state ──────────────────────────────────────────────────────
+async function checkVaultStatus() {
+  // Use the dedicated /api/status endpoint — no fake password probing needed
+  try {
+    const r = await fetch('/api/status');
+    const d = await r.json();
+    if (d.accountCount === 0 && !d.hasVerifier) {
+      isFirstAccount = true;
+      document.getElementById('lock-sub').textContent =
+        'No accounts yet. Choose a master password — it will encrypt all future secrets.';
+      document.getElementById('unlock-btn').textContent = 'Set Password & Enter';
+    }
+  } catch { /* network error — ignore */ }
+}
+
+// ── Unlock ─────────────────────────────────────────────────────────────────
+async function unlock() {
+  const pw = document.getElementById('master-pw').value;
+  if (!pw) return shakeInput();
+
+  const btn = document.getElementById('unlock-btn');
+  btn.disabled = true;
+  btn.textContent = 'Unlocking…';
+  document.getElementById('lock-error').textContent = '';
+
+  try {
+    const res = await fetch('/api/unlock', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: pw }),
+    });
+    const data = await res.json();
+
+    if (!res.ok) {
+      if (data.code === 'TAMPERED') {
+        // Don't shake — this is not a password mistake, it's a file integrity warning
+        showTamperedWarning(data.error);
+      } else {
+        shakeInput();
+        showLockError(data.error || 'Wrong master password.');
+      }
+      btn.disabled = false;
+      btn.textContent = isFirstAccount ? 'Set Password & Enter' : 'Unlock';
+      return;
+    }
+
+    // Success — store password in memory only
+    masterPassword = pw;
+    accounts = data.accounts;
+
+    document.getElementById('lock-screen').classList.add('hidden');
+    document.getElementById('app').classList.add('visible');
+
+    renderCards();
+    startTicker();
+
+    // Clear the input field immediately
+    document.getElementById('master-pw').value = '';
+
+  } catch (e) {
+    document.getElementById('lock-error').textContent = 'Connection error';
+    btn.disabled = false;
+    btn.textContent = isFirstAccount ? 'Set Password & Enter' : 'Unlock';
+  }
+}
+
+function shakeInput() {
+  const inp = document.getElementById('master-pw');
+  inp.classList.remove('error');
+  void inp.offsetWidth; // reflow to restart animation
+  inp.classList.add('error');
+  setTimeout(() => inp.classList.remove('error'), 400);
+}
+
+function togglePwVis(inputId, btn) {
+  const inp = document.getElementById(inputId);
+  if (inp.type === 'password') { inp.type = 'text'; btn.textContent = '🙈'; }
+  else { inp.type = 'password'; btn.textContent = '👁'; }
+}
+
+// ── Lock ───────────────────────────────────────────────────────────────────
+function lock() {
+  masterPassword = null;
+  accounts = [];
+  if (ticker) { clearInterval(ticker); ticker = null; }
+
+  document.getElementById('app').classList.remove('visible');
+  document.getElementById('lock-screen').classList.remove('hidden');
+  document.getElementById('lock-error').textContent = '';
+  document.getElementById('master-pw').value = '';
+  document.getElementById('unlock-btn').disabled = false;
+
+  // Reset state
+  isFirstAccount = false;
+  hideTamperedWarning();
+  document.getElementById('lock-sub').textContent =
+    'Enter your master password to decrypt your accounts.';
+  document.getElementById('unlock-btn').textContent = 'Unlock';
+  checkVaultStatus();
+}
+
+// ── Ticker + Render ────────────────────────────────────────────────────────
+async function fetchAccounts() {
+  if (!masterPassword) return;
+  try {
+    const res = await fetch('/api/unlock', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: masterPassword }),
+    });
+    if (res.status === 401) { lock(); return; } // password changed externally
+    const data = await res.json();
+    accounts = data.accounts;
+    renderCards();
+  } catch { /* ignore transient errors */ }
+}
+
+function renderCards() {
+  const el = document.getElementById('cards');
+  if (!accounts.length) {
+    el.innerHTML = `<div class="empty">
+      <div class="empty-icon">🛡️</div>
+      <h2>No accounts yet</h2>
+      <p>Click <strong>Add Account</strong> to add your first TOTP entry.<br/>
+      Secrets will be encrypted with your master password.</p>
+    </div>`;
+    return;
+  }
+  el.innerHTML = accounts.map(acc => {
+    const circ  = 2 * Math.PI * 8;
+    const offset = circ * (1 - (acc.period - acc.remaining) / acc.period);
+    const urgent = acc.remaining <= 5;
+    const display = acc.code
+      ? acc.code.slice(0, Math.ceil(acc.digits / 2)) + ' ' + acc.code.slice(Math.ceil(acc.digits / 2))
+      : '— — —';
+
+    return `<div class="card">
+      <div>
+        ${acc.issuer ? `<div class="card-issuer">${esc(acc.issuer)}</div>` : ''}
+        <div class="card-name">${esc(acc.name)}</div>
+      </div>
+      <div class="card-right">
+        <div class="otp-code${urgent?' urgent':''}" onclick="copyCode('${acc.code}')" title="Click to copy">
+          ${display}
+        </div>
+        <div class="progress-wrap">
+          <svg class="arc-svg" viewBox="0 0 22 22">
+            <circle class="arc-bg" cx="11" cy="11" r="8"/>
+            <circle class="arc-fg${urgent?' urgent':''}" cx="11" cy="11" r="8"
+              stroke-dasharray="${circ.toFixed(2)}"
+              stroke-dashoffset="${offset.toFixed(2)}"/>
+          </svg>
+          <span class="remaining-label">${acc.remaining}s</span>
+        </div>
+      </div>
+      <div class="card-footer">
+        <span style="font-size:.68rem;color:var(--muted)">${acc.digits}d · ${acc.period}s</span>
+        <button class="delete-btn" onclick="deleteAccount('${acc.id}')">✕</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function esc(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function startTicker() {
+  if (ticker) clearInterval(ticker);
+  ticker = setInterval(fetchAccounts, 1000);
+}
+
+// ── Copy ───────────────────────────────────────────────────────────────────
+function copyCode(code) {
+  if (!code) return;
+  navigator.clipboard.writeText(code).catch(() => {});
+  const t = document.getElementById('toast');
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 1600);
+}
+
+// ── Delete ─────────────────────────────────────────────────────────────────
+async function deleteAccount(id) {
+  if (!confirm('Remove this account?')) return;
+  await fetch(`/api/accounts/${id}`, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password: masterPassword }),
+  });
+  fetchAccounts();
+}
+
+// ── Modal ──────────────────────────────────────────────────────────────────
+function openModal() {
+  document.getElementById('modalOverlay').classList.add('open');
+  setTimeout(() => document.getElementById('f-name').focus(), 40);
+}
+function closeModal() {
+  document.getElementById('modalOverlay').classList.remove('open');
+  clearErrors();
+  document.querySelectorAll('.tab-panel input').forEach(i => i.value = '');
+}
+function handleOverlayClick(e) {
+  if (e.target === document.getElementById('modalOverlay')) closeModal();
+}
+function clearErrors() {
+  document.querySelectorAll('.error-msg').forEach(el => { el.textContent = ''; el.classList.remove('show'); });
+}
+function showError(id, msg) {
+  const el = document.getElementById(id); el.textContent = msg; el.classList.add('show');
+}
+function switchTab(tab, btn) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('tab-' + tab).classList.add('active');
+  clearErrors();
+}
+
+async function addManual() {
+  clearErrors();
+  const name   = document.getElementById('f-name').value.trim();
+  const issuer = document.getElementById('f-issuer').value.trim();
+  const secret = document.getElementById('f-secret').value.trim();
+  const digits = parseInt(document.getElementById('f-digits').value);
+  const period = parseInt(document.getElementById('f-period').value);
+  if (!name || !secret) return showError('err-manual', 'Name and secret are required.');
+  try {
+    const res = await fetch('/api/accounts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: masterPassword, name, issuer, secret, digits, period }),
+    });
+    const data = await res.json();
+    if (!res.ok) return showError('err-manual', data.error || 'Failed to add account.');
+    closeModal(); fetchAccounts();
+  } catch (e) { showError('err-manual', 'Request failed.'); }
+}
+
+async function addFromUri() {
+  clearErrors();
+  const uri = document.getElementById('f-uri').value.trim();
+  if (!uri) return showError('err-uri', 'Please paste an otpauth:// URI.');
+  try {
+    const pr = await fetch('/api/parse-uri', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uri }),
+    });
+    const parsed = await pr.json();
+    if (!pr.ok) return showError('err-uri', parsed.error || 'Invalid URI.');
+    const ar = await fetch('/api/accounts', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: masterPassword, ...parsed }),
+    });
+    const added = await ar.json();
+    if (!ar.ok) return showError('err-uri', added.error || 'Failed to add.');
+    closeModal(); fetchAccounts();
+  } catch { showError('err-uri', 'Request failed.'); }
+}
+
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+
+// ── Lock screen error helpers ──────────────────────────────────────────────
+function showLockError(msg) {
+  const el = document.getElementById('lock-error');
+  el.textContent = msg;
+  el.style.color = 'var(--danger)';
+}
+
+function showTamperedWarning(msg) {
+  const el = document.getElementById('lock-error');
+  el.textContent = '⚠️ ' + (msg || 'Vault file integrity check failed — file may have been replaced.');
+  el.style.color = 'var(--warn)';
+}
+
+function hideTamperedWarning() {
+  const el = document.getElementById('lock-error');
+  el.textContent = '';
+  el.style.color = '';
+}
+
+// ── Init ───────────────────────────────────────────────────────────────────
+checkVaultStatus();
+</script>
+</body>
+</html>
